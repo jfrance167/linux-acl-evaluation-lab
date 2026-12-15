@@ -52,10 +52,18 @@ sys.stdin.buffer.read(1)
             setattr(process, name, None)
         try:
             output, errors = process.communicate(b"x" if barrier or fault else b"{}", timeout=10)
-        except subprocess.TimeoutExpired:
-            process.kill()
-            process.communicate()
-            raise
+        except subprocess.TimeoutExpired as error:
+            # Capture the failing pipe combination without logging child data.
+            status = process.poll()
+            if status is None:
+                process.kill()
+            process.communicate(timeout=5)
+            raise AssertionError(
+                f"child timed out after {error.timeout}s: args={args!r}, optimized={optimized}, "
+                f"closed={closed!r}, barrier={barrier}, fault={fault!r}, "
+                f"status_before_cleanup={status}, stdout_bytes={len(error.stdout or b'')}, "
+                f"stderr_bytes={len(error.stderr or b'')}"
+            ) from error
     result = {"args": args, "optimized": optimized, "closed": list(closed),
               "barrier": barrier or fault is not None, "synthetic_stream_fault": fault, "exit": process.returncode,
               "stdout": (output or b"").decode("utf-8"), "stderr": (errors or b"").decode("utf-8")}
